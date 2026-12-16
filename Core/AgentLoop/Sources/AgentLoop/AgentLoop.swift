@@ -77,6 +77,7 @@ public actor AgentLoop {
     private let metricsOutput: AsyncStream<TaskMetrics>.Continuation
 
     private var lastStatus = AgentStatus.listening
+    private var closed = false
     private var assignment: Assignment?
     private var assignmentCount = 0
     /// The turn, local command or pause in progress. Each waits for the one it replaced to
@@ -131,6 +132,7 @@ public actor AgentLoop {
     /// Acts on a finished utterance: a local command runs at once, anything else interrupts the
     /// running task and starts a turn. Returns immediately; the work runs in a task the loop owns.
     public func handle(utterance: String) {
+        guard !closed else { return }
         let heard = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !heard.isEmpty else { return }
         if let command = LocalCommand(utterance: heard) {
@@ -194,6 +196,7 @@ public actor AgentLoop {
     /// risky action, because the finished utterance would arrive too late to stop it; the task
     /// stays open to correction by that utterance.
     public func handle(partial: String) {
+        guard !closed else { return }
         let heard = partial.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !heard.isEmpty else { return }
         if isCountingDown {
@@ -233,7 +236,24 @@ public actor AgentLoop {
 
     /// Halts the current task and any countdown. The loop stays ready for the next utterance.
     public func stop() {
+        guard !closed else { return }
         dismiss(showing: .halted("Stopped", detail: ""))
+    }
+
+    /// Permanently end this session. Unlike a spoken "stop", reject late transcripts and
+    /// wait for in-flight work to unwind before another session can take the phone.
+    public func shutdown() async {
+        closed = true
+        isCountingDown = false
+        assignment = nil
+        work?.cancel()
+        glance?.look.cancel()
+        speechMoved()
+        await work?.value
+        _ = await collectGlance()
+        work = nil
+        statusOutput.finish()
+        metricsOutput.finish()
     }
 
     // MARK: - Work
@@ -531,6 +551,8 @@ public actor AgentLoop {
                         together.append(next)
                         trustAfter = trustAfter.after(next, decidedFrom: observation)
                     }
+                    // Cancellation can arrive in the final tap-gathering pause.
+                    try Task.checkCancellation()
                     emit(.acting(action, detail: heard(in: turn)))
                     try await perform(together, decidedFrom: observation, turn: &turn)
                     touchedPhone = true
@@ -719,6 +741,7 @@ public actor AgentLoop {
     /// `TaskFailure.phone`; if the work was cancelled meanwhile, the result is discarded and
     /// `CancellationError` thrown.
     private func onPhone<T: Sendable>(_ request: @Sendable () async throws -> T) async throws -> T {
+        try Task.checkCancellation()
         do {
             let result = try await request()
             try Task.checkCancellation()
@@ -766,12 +789,14 @@ public actor AgentLoop {
     /// phone never overlap. Nil when there was no glance or it failed.
     private func collectGlance() async -> (seen: Observation, finishedAt: Date)? {
         guard let glance else { return nil }
-        self.glance = nil
+        // Keep the handle visible to shutdown while a turn waits for the observation.
+        defer { self.glance = nil }
         return try? await glance.look.value
     }
 
     private func takeGlance() async throws -> (seen: Observation, finishedAt: Date) {
         defer { isGlancing = false }
+        try Task.checkCancellation()
         let seen = try await phone.observe(includeImage: true)
         return (seen, clock.now())
     }

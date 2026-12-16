@@ -40,11 +40,43 @@ public actor RunnerClient {
         self.session = URLSession(configuration: configuration)
     }
 
+    /// A public, read-only liveness check. A refused connection means no listener. A timeout,
+    /// unrelated HTTP server or malformed response cannot confirm a shutdown.
+    public func isReachable() async throws -> Bool {
+        try Task.checkCancellation()
+        guard let url = baseURL?.appendingPathComponent("whoami") else {
+            throw RunnerError.unreachable("Invalid runner address")
+        }
+        do {
+            let (body, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: 1.5))
+            guard (response as? HTTPURLResponse)?.statusCode == 200, response.url == url,
+                  let info = try? JSONDecoder().decode([String: JSONValue].self, from: body),
+                  let id = info["device_id"]?.stringValue, !id.isEmpty,
+                  info["protocol_version"]?.doubleValue != nil else {
+                throw RunnerError.invalidResponse("Expected an iCTRL identity on port 8200.")
+            }
+            return true
+        } catch URLError.cannotConnectToHost {
+            return false
+        } catch URLError.cancelled {
+            throw CancellationError()
+        }
+    }
+
+    /// The paired runner acknowledges before its server stops listening. Never retry a stop.
+    public func requestShutdown() async throws {
+        let reply = try await call("config", ["stop_server": true], timeout: 5)
+        guard reply["stopping"]?.boolValue == true else {
+            throw RunnerError.invalidResponse("iCTRL did not acknowledge the stop request.")
+        }
+    }
+
     /// Asks the runner for a key with the plain grant (`{"client_name": …, "plain": true}`), which
     /// it accepts only over loopback. Blocks until the user taps Allow or Deny on the phone; the
     /// runner refuses on its own after 60 seconds, and this waits up to 90. The client uses the new
     /// credentials for every later call; store them to skip pairing next time.
     public func pair(clientName: String) async throws -> RunnerCredentials {
+        try Task.checkCancellation()
         let request: JSONValue = ["client_name": .string(clientName), "plain": true]
         let (status, body) = try await Self.post("pair", body: try JSONEncoder().encode(request), session: session,
                                                  baseURL: baseURL, address: address, method: "pair", timeout: 90)
@@ -68,6 +100,8 @@ public actor RunnerClient {
     ///   phone, and the transport errors described on `RunnerError`.
     public func call(_ method: String, _ params: [String: JSONValue] = [:],
                      timeout: TimeInterval = 30) async throws -> [String: JSONValue] {
+        // Also covers follow-up calls in a composite action, e.g. resolve then launch.
+        try Task.checkCancellation()
         guard let credentials else { throw RunnerError.notPaired }
         let request = RPCRequest(method: method, params: params, id: nextRequestID)
         nextRequestID += 1

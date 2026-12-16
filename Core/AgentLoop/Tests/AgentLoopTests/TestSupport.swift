@@ -153,6 +153,7 @@ final class FakePhone: PhoneControl, @unchecked Sendable {
     let decidedFrom = Log<Observation>()
     /// The `includeImage` flag of each `observe`.
     let looks = Log<Bool>()
+    let cancelledLooks = Log<Void>()
     /// The taps of each `perform(taps:)` request.
     let sentTogether = Log<[Action]>()
 
@@ -223,7 +224,13 @@ final class FakePhone: PhoneControl, @unchecked Sendable {
         beginRequest()
         defer { endRequest() }
         looks.append(includeImage)
-        if let gate = lock.withLock({ observeGate }) { _ = await gate.opened(honouringCancellation: false) }
+        if let gate = lock.withLock({ observeGate }) {
+            await withTaskCancellationHandler {
+                _ = await gate.opened(honouringCancellation: false)
+            } onCancel: {
+                self.cancelledLooks.append(())
+            }
+        }
         let (failure, elements, screen) = lock.withLock { () -> (String?, [ScreenElement]?, Observation) in
             defer { nextObserveFailure = nil }
             return (nextObserveFailure, queuedElements.isEmpty ? nil : queuedElements.removeFirst(), current)

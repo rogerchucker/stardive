@@ -90,6 +90,7 @@ final class DebugServer {
                 guard let name = SecretStore.Name(rawValue: key), !value.isEmpty else { continue }
                 SecretStore.set(value, for: name)
             }
+            session.refreshSetup()
         case ("POST", "/utterance"):
             await session.inject(utterance: String(decoding: request.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
         case ("POST", "/partial"):

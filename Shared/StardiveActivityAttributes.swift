@@ -29,4 +29,6 @@ struct StardiveActivityAttributes: ActivityAttributes {
     }
 
     var startedAt: Date
+    /// A delayed button intent from a dismissed activity must never affect a newer session.
+    var sessionID: String?
 }

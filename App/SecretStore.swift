@@ -1,4 +1,6 @@
+import ActionModels
 import Foundation
+import RunnerClient
 import Security
 
 /// API keys and the runner pairing, kept in the Keychain. Nothing here is ever written to
@@ -8,6 +10,19 @@ enum SecretStore {
         case openrouter, cerebras, gmi, soniox
         /// The JSON-encoded pairing with the on-phone runner.
         case runner
+    }
+
+    static func modelKey(_ provider: ModelChoice.Provider) -> String? {
+        switch provider {
+        case .openrouter: get(.openrouter)
+        case .cerebras: get(.cerebras)
+        case .gmi: get(.gmi)
+        }
+    }
+
+    static var runnerCredentials: RunnerCredentials? {
+        guard let stored = get(.runner) else { return nil }
+        return try? JSONDecoder().decode(RunnerCredentials.self, from: Data(stored.utf8))
     }
 
     /// Named after the app, so each build signed with its own bundle identifier keeps its own.
@@ -41,7 +56,9 @@ enum SecretStore {
 
     /// Which secrets are present, for status displays. Never the values.
     static var present: [String: Bool] {
-        Dictionary(uniqueKeysWithValues: Name.allCases.map { ($0.rawValue, get($0) != nil) })
+        Dictionary(uniqueKeysWithValues: Name.allCases.map {
+            ($0.rawValue, get($0)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+        })
     }
 
     private static func base(_ name: Name) -> [String: Any] {

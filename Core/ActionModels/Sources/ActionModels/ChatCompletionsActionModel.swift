@@ -88,6 +88,7 @@ public struct ChatCompletionsActionModel: ActionModel {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    try Task.checkCancellation()
                     try await Self.stream(urlRequest, session: session) { event in
                         if case .action(let action) = event {
                             continuation.yield(.action(configuration.coordinates.toScreen(action, width: screen.width, height: screen.height)))

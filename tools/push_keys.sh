@@ -13,7 +13,7 @@ keys = {name: os.environ[variable] for name, variable in names.items() if os.env
 request = urllib.request.Request("http://127.0.0.1:8201/secrets", data=json.dumps(keys).encode(),
                                  headers={"Content-Type": "application/json"}, method="POST")
 if not keys:
-    raise SystemExit("no keys in the environment: set OPENROUTER_API_KEY and SONIOX_API_KEY")
+    raise SystemExit("No keys found. Supply the key for your selected provider in the environment.")
 try:
     with urllib.request.urlopen(request, timeout=10) as response:
         stored = json.load(response).get("secrets", {})

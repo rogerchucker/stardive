@@ -1,17 +1,16 @@
 import AVFoundation
 import Speech
 
-/// Keeps the microphone open and turns speech into utterances on the phone.
+/// Turns buffers from MicCapture into utterances using Apple Speech.
 ///
 /// One audio engine runs for the whole session. Recognition is restarted after each utterance:
 /// an utterance ends when the transcript has not changed for `endpointSilence` seconds.
 final class SpeechPipeline {
     enum Failure: Error, CustomStringConvertible {
-        case microphoneDenied, speechDenied, recognizerUnavailable
+        case speechDenied, recognizerUnavailable
 
         var description: String {
             switch self {
-            case .microphoneDenied: "Microphone access was denied."
             case .speechDenied: "Speech recognition access was denied."
             case .recognizerUnavailable: "Speech recognition is not available for this language."
             }
@@ -26,12 +25,9 @@ final class SpeechPipeline {
     /// Seconds without a transcript change that end an utterance.
     var endpointSilence: TimeInterval = 0.7
 
-    private let engine = AVAudioEngine()
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var buffers = 0
-    private var latestLevel: Float = 0
 
     // Main queue only.
     private var task: SFSpeechRecognitionTask?
@@ -42,14 +38,7 @@ final class SpeechPipeline {
     private(set) var restarts = 0
     private(set) var lastError = ""
 
-    /// Audio buffers received since start, and the level of the latest one (0...1).
-    var audioStats: (buffers: Int, level: Float) {
-        lock.lock(); defer { lock.unlock() }
-        return (buffers, latestLevel)
-    }
-
-    static func requestPermissions() async throws {
-        guard await AVAudioApplication.requestRecordPermission() else { throw Failure.microphoneDenied }
+    static func requestSpeechPermission() async throws {
         let status = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
@@ -59,19 +48,6 @@ final class SpeechPipeline {
     func start() throws {
         guard !running else { return }
         guard let recognizer, recognizer.isAvailable else { throw Failure.recognizerUnavailable }
-
-        let session = AVAudioSession.sharedInstance()
-        // Mixing keeps other apps' audio playing while we listen.
-        try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
-        try session.setActive(true)
-
-        let input = engine.inputNode
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
-            self?.receive(buffer)
-        }
-        engine.prepare()
-        try engine.start()
 
         running = true
         beginRecognition()
@@ -83,29 +59,13 @@ final class SpeechPipeline {
         endpoint?.cancel()
         endpoint = nil
         endRecognition()
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         current = ""
     }
 
     // MARK: - Audio thread
 
-    private func receive(_ buffer: AVAudioPCMBuffer) {
-        var level: Float = 0
-        if let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 {
-            var sum: Float = 0
-            for index in 0..<Int(buffer.frameLength) {
-                sum += samples[index] * samples[index]
-            }
-            level = min(1, (sum / Float(buffer.frameLength)).squareRoot() * 8)
-        }
-        lock.lock()
-        buffers += 1
-        latestLevel = level
-        let request = request
-        lock.unlock()
-        request?.append(buffer)
+    func receive(_ buffer: AVAudioPCMBuffer) {
+        lock.withLock { request }?.append(buffer)
     }
 
     // MARK: - Recognition (main queue)

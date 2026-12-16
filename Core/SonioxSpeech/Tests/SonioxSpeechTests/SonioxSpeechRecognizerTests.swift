@@ -25,6 +25,27 @@ final class SonioxSpeechRecognizerTests: XCTestCase {
 
     // MARK: Starting
 
+    func testCancelDuringHandshakeClosesSocketWithoutFinalTranscription() async throws {
+        let server = FakeSoniox { socket, _ in socket.answersPings = false }
+        let recognizer = makeRecognizer(server)
+        let recorder = EventRecorder(recognizer.events)
+        let start = Task { try await recognizer.start(sampleRate: 16_000) }
+        try await eventually { server.sockets.first?.sent.count == 2 }
+        let socket = try XCTUnwrap(server.sockets.first)
+        await recognizer.cancel()
+        await recognizer.cancel()
+        do {
+            try await start.value
+            XCTFail("cancelled start succeeded")
+        } catch {
+            XCTAssertEqual(error as? SonioxError, .stopped)
+        }
+        try await eventually { recorder.finished }
+        XCTAssertTrue(socket.isClosed)
+        XCTAssertTrue(recorder.events.isEmpty)
+        XCTAssertFalse(socket.sentTexts.contains(SonioxRequest.endOfStream))
+    }
+
     func testStartSendsTheStartRequestAPingAndAudioBufferedBeforehand() async throws {
         let server = FakeSoniox()
         let recognizer = makeRecognizer(server)
@@ -342,6 +363,8 @@ final class SonioxSpeechRecognizerTests: XCTestCase {
         let began = ContinuousClock.now
         await recognizer.stop()
         XCTAssertLessThan(ContinuousClock.now - began, .seconds(1))
+        // Finishing the stream doesn't mean the recorder task has drained it yet.
+        try await eventually { recorder.finished }
         XCTAssertEqual(recorder.utterances, ["Maybe"])
     }
 

@@ -13,7 +13,7 @@ struct StardiveWidgetsBundle: WidgetBundle {
 struct StardiveLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: StardiveActivityAttributes.self) { context in
-            ExpandedCard(state: context.state)
+            ExpandedCard(state: context.state, sessionID: context.attributes.sessionID)
                 .padding(16)
                 .activityBackgroundTint(.black.opacity(0.85))
                 .activitySystemActionForegroundColor(.white)
@@ -30,10 +30,10 @@ struct StardiveLiveActivity: Widget {
                         .lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    SessionButton(state: context.state)
+                    SessionButton(state: context.state, sessionID: context.attributes.sessionID)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.state.heard.isEmpty ? "Say what you want done." : context.state.heard)
+                    Text(context.state.heard.isEmpty ? "Ending the session keeps iCTRL available." : context.state.heard)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -76,29 +76,32 @@ private struct PhaseIcon: View {
     }
 }
 
-/// Cancel while a risky action counts down; otherwise Stop, which ends the session.
+/// Cancel while a risky action counts down. End session never stops the iCTRL service.
 private struct SessionButton: View {
     let state: StardiveActivityAttributes.ContentState
+    let sessionID: String?
 
     var body: some View {
         if let seconds = state.countdown {
-            Button(intent: CancelConfirmationIntent()) {
+            Button(intent: CancelConfirmationIntent(sessionID: sessionID)) {
                 Label("Cancel (\(seconds))", systemImage: "xmark")
                     .font(.caption.weight(.semibold))
             }
             .tint(.orange)
         } else {
-            Button(intent: StopSessionIntent()) {
-                Label("Stop", systemImage: "stop.fill")
+            Button(intent: StopSessionIntent(sessionID: sessionID)) {
+                Label("End session", systemImage: "stop.fill")
                     .font(.caption.weight(.semibold))
             }
             .tint(.red)
+            .accessibilityHint("Turns off listening and keeps iCTRL available.")
         }
     }
 }
 
 private struct ExpandedCard: View {
     let state: StardiveActivityAttributes.ContentState
+    let sessionID: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -116,7 +119,7 @@ private struct ExpandedCard: View {
                 }
             }
             Spacer()
-            SessionButton(state: state)
+            SessionButton(state: state, sessionID: sessionID)
         }
     }
 }

@@ -19,18 +19,22 @@ final class IslandController {
 
     var isShowing: Bool { activity != nil }
 
-    func start(_ state: State) async {
+    func start(_ state: State, sessionID: UUID) async {
+        updatesSent = 0
+        lastError = ""
         // A crash or a force quit can leave an old activity behind.
         for old in Activity<StardiveActivityAttributes>.activities {
+            guard !Task.isCancelled else { return }
             await old.end(nil, dismissalPolicy: .immediate)
         }
+        guard !Task.isCancelled else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             lastError = "Live Activities are turned off for Stardive."
             return
         }
         do {
             activity = try Activity.request(
-                attributes: StardiveActivityAttributes(startedAt: .now),
+                attributes: StardiveActivityAttributes(startedAt: .now, sessionID: sessionID.uuidString),
                 content: ActivityContent(state: state, staleDate: nil)
             )
             shown = state
@@ -45,10 +49,14 @@ final class IslandController {
     func set(_ state: State) {
         guard activity != nil, state != wanted else { return }
         wanted = state
+        scheduleUpdate()
+    }
+
+    private func scheduleUpdate() {
         guard flush == nil else { return }
         let wait = max(0, minimumInterval - Date.now.timeIntervalSince(lastUpdate))
         flush = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
+            do { try await Task.sleep(for: .seconds(wait)) } catch { return }
             await self?.send()
         }
     }
@@ -65,17 +73,20 @@ final class IslandController {
     }
 
     private func send() async {
-        flush = nil
-        guard let activity, let wanted, wanted != shown else { return }
+        guard !Task.isCancelled else { return }
+        guard let activity, let wanted, wanted != shown else {
+            flush = nil
+            return
+        }
         let countdownBegan = wanted.countdown != nil && shown?.countdown == nil
         let alert = countdownBegan ? AlertConfiguration(title: "Stardive", body: LocalizedStringResource(stringLiteral: wanted.heard), sound: .default) : nil
         await activity.update(ActivityContent(state: wanted, staleDate: nil), alertConfiguration: alert)
+        guard !Task.isCancelled, self.activity?.id == activity.id else { return }
+        flush = nil
         shown = wanted
         lastUpdate = .now
         updatesSent += 1
         // A newer state may have arrived while the update was in flight.
-        if self.wanted != shown {
-            set(self.wanted!)
-        }
+        if self.wanted != shown { scheduleUpdate() }
     }
 }

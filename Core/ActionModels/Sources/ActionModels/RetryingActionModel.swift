@@ -37,6 +37,7 @@ public struct RetryingActionModel: ActionModel {
     private func run(_ request: ModelRequest, emit: (ModelEvent) -> Void) async throws {
         var attempt = 0
         while true {
+            try Task.checkCancellation()
             var emittedAction = false
             do {
                 for try await event in model.actions(for: request) {

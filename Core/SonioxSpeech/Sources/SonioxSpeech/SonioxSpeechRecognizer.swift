@@ -89,4 +89,9 @@ public final class SonioxSpeechRecognizer: SpeechRecognizing {
     public func stop() async {
         await session.stop()
     }
+
+    /// Discard buffered speech and close immediately, including during the opening handshake.
+    public func cancel() async {
+        await session.cancel()
+    }
 }

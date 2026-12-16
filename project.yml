@@ -41,6 +41,9 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Stardive
+        CFBundleURLTypes:
+          - CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER).runner"
+            CFBundleURLSchemes: [stardive]
         UILaunchScreen: {}
         NSMicrophoneUsageDescription: Stardive listens for your spoken instructions while a session is running.
         NSSpeechRecognitionUsageDescription: Stardive turns your speech into instructions on this iPhone.

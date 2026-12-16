@@ -24,7 +24,7 @@ struct StardiveApp: App {
 /// only lets an app begin recording and request a Live Activity while it is in front.
 struct StartSessionIntent: AppIntent {
     static var title: LocalizedStringResource = "Start Stardive"
-    static var description = IntentDescription("Start listening so you can tell your iPhone what to do.")
+    static var description = IntentDescription("Start listening with your saved model. The iCTRL runner must already be running.")
     static var openAppWhenRun: Bool = true
 
     @MainActor

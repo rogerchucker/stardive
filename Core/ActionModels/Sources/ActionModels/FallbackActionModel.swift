@@ -46,7 +46,9 @@ public struct FallbackActionModel: ActionModel {
     }
 
     private func run(_ request: ModelRequest, emit: (ModelEvent) -> Void) async throws {
-        if await limit.isActive(at: now()) {
+        let limited = await limit.isActive(at: now())
+        try Task.checkCancellation()
+        if limited {
             try await forward(secondary.actions(for: request), emit: emit)
             return
         }
@@ -62,6 +64,7 @@ public struct FallbackActionModel: ActionModel {
             if case ActionModelError.rateLimited(let retryAfter, _) = error {
                 await limit.activate(until: now().addingTimeInterval(retryAfter ?? rateLimitWindow))
             }
+            try Task.checkCancellation()
             try await forward(secondary.actions(for: request), emit: emit)
         }
     }

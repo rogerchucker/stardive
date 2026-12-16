@@ -6,6 +6,8 @@
 
 <p align="center">
   <a href="#getting-started">Getting started</a> ·
+  <a href="#runner-and-session-controls">Controls</a> ·
+  <a href="#model-setup">Model setup</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#privacy-and-safety">Privacy and safety</a>
 </p>
@@ -23,12 +25,12 @@ Stardive is a voice agent that operates an iPhone in real time, running on the p
 ## Features
 
 - **Starts before you finish.** A turn begins two words into your sentence. Safe steps, like opening an app, run at once; typing and anything risky wait for the whole sentence.
-- **Fast.** The first action arrives 0.3 to 0.5 s after the model is asked. "Open the calculator and multiply 12 times 12" from the Home Screen is done 1.8 s after the sentence ends (iPhone 15 Pro Max).
+- **Model choice.** Start with GPT-6.3 Astra at high reasoning effort or choose a faster model in Setup. Latency and cost depend on the selected route.
 - **Acts as the answer streams.** The model replies in plain action lines that run as they arrive, and consecutive taps reach the phone in one request.
 - **Interruptible.** Speak to change course. "Stop", "home" and "scroll down" never wait for a model.
 - **A countdown before anything risky.** Sending, posting, paying and deleting wait three seconds, with Cancel in the island.
-- **Dynamic Island.** What it heard, what it's doing, and a Stop button.
-- **No account.** Your own Soniox and OpenRouter keys, kept in the Keychain.
+- **Dynamic Island.** See what Stardive heard, cancel a countdown or end the session.
+- **No Stardive account.** Provider keys and the runner pairing stay in the iPhone Keychain.
 
 ## Getting started
 
@@ -37,7 +39,7 @@ Stardive is built from source and installed with your own developer signing. You
 - **A Mac with Xcode 27,** signed in with your Apple ID under Xcode → Settings → Accounts.
 - **An iPhone on iOS 27** with Developer Mode on (Settings → Privacy & Security → Developer Mode), connected by cable, unlocked and trusting the Mac. Open Xcode → Window → Devices and Simulators once so Xcode prepares it for development.
 - **[XcodeGen](https://github.com/yonaskolb/XcodeGen) and `iproxy`:** `brew install xcodegen libusbmuxd`. The scripts use the Python 3 that comes with Xcode, with no extra packages.
-- **API keys** for [OpenRouter](https://openrouter.ai/settings/keys) and [Soniox](https://console.soniox.com/). Their charges apply.
+- **An [OpenRouter key](https://openrouter.ai/settings/keys)** for the default model. A [Soniox key](https://console.soniox.com/) enables streaming speech recognition. Without it Stardive requests Apple Speech access. Provider charges apply.
 
 Then:
 
@@ -82,19 +84,45 @@ Then:
    ```sh
    cp Config/Local.xcconfig.example Config/Local.xcconfig
    grep DEVELOPMENT_TEAM vendor/iCTRL/Config/Local.xcconfig    # your team
-   tools/run_on_phone.sh
-   OPENROUTER_API_KEY=... SONIOX_API_KEY=... tools/push_keys.sh
+   tools/run_on_phone.sh --setup
+   tools/push_keys.sh
    ```
 
-   The first launch asks for the microphone and reports a missing key, which the last command fixes.
+   `--setup` leaves Stardive open with the microphone off. Before running `tools/push_keys.sh`, supply `OPENROUTER_API_KEY` and optionally `SONIOX_API_KEY` through your environment or password manager. The script uses the debug app’s loopback port over USB. Keep keys out of source control.
 
-5. **Talk.** Open Stardive and tap Talk. Approve the app's own pairing request the same way as in step 3, then leave the app and speak.
+5. **Choose a model and listen.** Tap the model row or **Setup**, review your choice and tap **Save**. When iCTRL is reachable, tap **Start listening**. Grant microphone access and approve only the pairing request you just initiated for Stardive. This pairing is separate from the Mac’s. Once the app says **Listening**, leave the app and speak.
 
-The runner stops when the phone restarts; start it again with the `launch` command from step 2. If the Dynamic Island stays empty, turn on Live Activities under Settings → Apps → Stardive.
+## Runner and session controls
+
+The **iCTRL runner** is a separate on-device automation service shared by paired clients. The **Stardive session** uses it to carry out instructions. Reachability is the result of the last check on this iPhone, independent of microphone access, pairing and model availability.
+
+| Control | Effect |
+|---|---|
+| **Start runner** | Opens the installed runner using `ictrl://start`. Return to Stardive if needed. The app checks `/whoami` on loopback port 8200 before showing **Reachable**. The microphone stays off. |
+| **Start listening** | Uses the saved model, connects or pairs, then starts speech recognition. The Start Stardive shortcut also needs iCTRL to be reachable. |
+| **Cancel startup** | Cancels the pending session, including pairing or speech setup. iOS may still show a permission sheet or pairing notification. Dismiss it and decline any abandoned pairing request. |
+| Say **stop** or tap **Cancel action** | Interrupts the current task or countdown. Listening continues. During a countdown the Live Activity prioritizes Cancel. |
+| **End session** | Stops listening, cancels pending work and dismisses the Live Activity. iCTRL remains available to other paired clients. |
+| **Stop runner** | After confirmation, ends the session and requests shutdown for **all clients**. Pairings survive. Without a pairing, confirm **Stop Server** in the iCTRL notification. |
+| **Stop checking** | Ends the wait for verification. A launch or shutdown already sent to iCTRL may still happen. Use the refresh button to check again. |
+
+The paired shutdown uses the [runner’s encrypted `config` call](vendor/iCTRL/iCTRLUITests/iCTRLUITests.swift) with `stop_server: true` once. **Server stopped** requires both an acknowledgement and a subsequent connection refusal. An unpaired `ictrl://stop` only requests on-device confirmation. **Not reachable** or **Status unknown** alone cannot prove termination. If a foreground or manual refresh finds the connection refused, Stardive ends listening. If in doubt, long-press the iCTRL notification and choose **Stop Server**. A touch or group of taps already sent to the runner can still finish.
+
+The launch link requires the runner IPA from step 2. iOS can require an unlock, developer trust or a passcode. A reboot stops the runner and can require reconnecting to Xcode to prepare the device again. If necessary, repeat the launch command in step 2. See [iCTRL launch requirements](vendor/iCTRL/README.md#step-3--launch-the-runner). If the Dynamic Island stays empty, check Live Activities under Settings → Apps → Stardive.
+
+## Model setup
+
+An installation without a saved model selects **GPT-6.3 Astra (high)**. The [OpenRouter model page](https://openrouter.ai/openai/gpt-6.3-astra) and [public catalog](https://openrouter.ai/api/v1/models) list `openai/gpt-6.3-astra`, image input and high effort. The [preset](Core/ActionModels/Sources/ActionModels/Presets.swift) streams chat completions with [`reasoning.effort` set to `high`](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) and [`provider.require_parameters` enabled](https://openrouter.ai/docs/guides/routing/provider-selection). The 8,192-token cap covers reasoning and output together. High effort can increase latency and cost, including on early calls while you speak.
+
+**Save** stores only a [choice identifier](Core/ActionModels/Sources/ActionModels/ModelChoice.swift) in app preferences. **Cancel** leaves it alone. Change the model between sessions. A missing key, unrecognized saved choice or unavailable Astra route surfaces an error. No other model is substituted. A saved key does not establish account access or available credit.
+
+Choose DeepSeek V4.1 Flash or GPT-6.1 Terra individually, or select **DeepSeek with Terra fallback** for the previous OpenRouter behavior. The direct choices use `CEREBRAS_API_KEY` for Inkling or `GMI_API_KEY` for Terra and Gemini. **Inkling with Terra fallback** uses both keys. Only the two named fallback options can change models, and only before the first action. Cancellation never triggers fallback.
+
+For existing Mac workflows, `tools/run_on_phone.sh` without `--setup` still requests a session and goes Home on success. `STARDIVE_SPEECH=off` selects scripted mode, which keeps the microphone active for background execution without speech recognition. Debug `POST /stop` ends the session only. `GET /status` reports `session_state`, `runner_state`, `model_choice` and the active `model` separately.
 
 ## How it works
 
-Your speech streams to Soniox, which returns words as you say them. The loop reads the screen through the runner (a screenshot and a numbered list of what's on it), and a vision model answers with action lines such as `tap 12`, `type "hello"` or `open "Maps"`. The defaults are DeepSeek V4.1 Flash with GPT-6.1 Terra as fallback, set in [`Presets.swift`](Core/ActionModels/Sources/ActionModels/Presets.swift).
+Soniox or Apple Speech returns words as you say them. The loop reads the screen through the runner (a screenshot and a numbered list of what's on it), and the selected vision model answers with action lines such as `tap 12`, `type "hello"` or `open "Maps"`.
 
 | Folder | What's in it |
 |---|---|
@@ -106,17 +134,31 @@ Your speech streams to Soniox, which returns words as you say them. The loop rea
 | [`tools/`](tools) | Scripts for running tasks and timing them from a Mac |
 | [`vendor/iCTRL/`](vendor/iCTRL) | The on-phone runner |
 
-Each package has its own tests, which run on the Mac without a phone: `cd Core/AgentLoop && swift test`.
+### Offline verification
+
+Run the package tests with live suites excluded, then build the app and widget without signing or launching a simulator.
+
+```sh
+for package in StardiveProtocol ActionModels AgentLoop RunnerClient SonioxSpeech; do
+  swift test --package-path "Core/$package" --skip 'LiveModelTests|LiveRunnerTests|SonioxLiveTests' || exit 1
+done
+xcodegen generate
+xcodebuild -project Stardive.xcodeproj -scheme Stardive -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
+  -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO build
+```
+
+The tests use stub model responses, fake speech sockets and a local mock iCTRL server. They exercise cancellation, late callbacks, countdowns, model selection and runner acknowledgements. Actual URL handoff, permissions, microphone input, Dynamic Island layout and device shutdown require separate on-device verification.
 
 ## Privacy and safety
 
 - **A model decides the taps.** It can do anything you can do by touching the phone, it makes mistakes, and text on screen can mislead it. The countdown is a check on control names, not a guarantee. Don't leave it unattended.
-- **What leaves the phone:** your speech goes to Soniox; what you said, a screenshot and the on-screen text go to the model provider through OpenRouter. There is no Stardive server.
+- **What leaves the phone.** Speech goes to Soniox when configured. Apple Speech uses on-device recognition when supported and may otherwise contact Apple. Your instructions, screenshots and screen text go through OpenRouter or to the direct providers you select. An explicit fallback may send the same request to a second model.
 - **The runner** gives full control of the phone to whoever holds a paired key. Approve only the pairing requests you started.
 
 ## Known limits
 
-- The runner is started from a Mac, and iOS shows an "Automation Running" banner and dims the screen while it's active.
+- The iOS “Automation Running” banner and screen dimming belong to the runner. Ending listening cannot dismiss them. Stardive can request service shutdown but cannot force-quit another app or control iOS’s banner.
 - Everything it hears is an instruction, so people talking nearby will interrupt it.
 - No sound cues yet, and a locked phone isn't handled.
 

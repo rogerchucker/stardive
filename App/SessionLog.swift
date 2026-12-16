@@ -41,7 +41,9 @@ struct LoggedActionModel: ActionModel {
                 var actions = 0
                 var lines: [String] = []
                 do {
+                    try Task.checkCancellation()
                     for try await event in model.actions(for: request) {
+                        try Task.checkCancellation()
                         switch event {
                         case .action(let action):
                             actions += 1
@@ -53,6 +55,10 @@ struct LoggedActionModel: ActionModel {
                     }
                     continuation.finish()
                 } catch {
+                    if Task.isCancelled {
+                        continuation.finish(throwing: CancellationError())
+                        return
+                    }
                     let seconds = String(format: "%.2f", Date().timeIntervalSince(started))
                     let reason = (error as? LocalizedError)?.errorDescription ?? "\(error)"
                     log.add("\(name) failed after \(seconds) s with \(actions) actions: \(reason) (\(size))")

@@ -124,6 +124,8 @@ final class FakeRunner: @unchecked Sendable {
 
     private func respond(path: String, body: Data, on connection: NWConnection) {
         switch path {
+        case "/whoami":
+            send(200, Data(#"{"device_id":"fake","protocol_version":1}"#.utf8), on: connection)
         case "/pair":
             let request = (try? JSONDecoder().decode(JSONValue.self, from: body)) ?? .null
             lock.withLock { recordedPairings.append(request) }

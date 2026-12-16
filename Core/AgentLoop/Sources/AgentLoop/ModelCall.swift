@@ -14,7 +14,9 @@ struct ModelCall: Sendable {
         let events = events
         reader = Task {
             do {
+                try Task.checkCancellation()
                 for try await event in model.actions(for: request) {
+                    try Task.checkCancellation()
                     events.add(event)
                 }
                 events.end(.success(()))

@@ -13,7 +13,7 @@ extension ChatCompletionsActionModel {
         case minimal
     }
 
-    /// inkling-2-small on Cerebras, the primary when there is no OpenRouter key. `max_tokens` leaves room for about 1,000
+    /// inkling-2-small on Cerebras. `max_tokens` leaves room for about 1,000
     /// reasoning tokens plus the answer.
     public static func inkling(apiKey: String, reasoning: InklingReasoning = .standard) -> ChatCompletionsActionModel {
         var extraBody: [String: JSONValue] = ["max_tokens": 2000, "stream_options": ["include_usage": true]]
@@ -30,6 +30,23 @@ extension ChatCompletionsActionModel {
 
     /// The OpenRouter endpoint every OpenRouter preset posts to.
     private static let openRouter = URL(string: "https://openrouter.ai/api/v1/chat/completions")!
+
+    /// https://openrouter.ai/openai/gpt-6.3-astra
+    /// Reasoning and answer tokens share the output budget. Require a route that honors effort.
+    public static func astraHigh(apiKey: String) -> ChatCompletionsActionModel {
+        ChatCompletionsActionModel(Configuration(
+            endpoint: openRouter,
+            apiKey: apiKey,
+            model: "openai/gpt-6.3-astra",
+            name: "GPT-6.3 Astra (high)",
+            extraBody: [
+                "reasoning": ["effort": "high"],
+                "provider": ["require_parameters": true],
+                "max_tokens": 8192,
+            ],
+            timeout: 90
+        ))
+    }
 
     /// DeepSeek V4.1 Flash (the December 14 build) through OpenRouter, the fast primary: about
     /// 0.3 to 0.5 s to its first action, with its default reasoning (some 30 tokens a look).
@@ -73,8 +90,7 @@ extension ChatCompletionsActionModel {
         ))
     }
 
-    /// openai/gpt-6.1-terra on GMI Cloud: accurate, but takes about 3 to 5 seconds. Used only
-    /// when there is no OpenRouter key.
+    /// openai/gpt-6.1-terra on GMI Cloud: accurate, but takes about 3 to 5 seconds.
     public static func terra(apiKey: String) -> ChatCompletionsActionModel {
         ChatCompletionsActionModel(Configuration(
             endpoint: URL(string: "https://api.gmi-serving.com/v1/chat/completions")!,

@@ -59,6 +59,8 @@ def main():
     heard_at = None
     while time.perf_counter() - t0 < a.timeout:
         s = get()
+        if not s["running"]:
+            raise SystemExit("Session ended while the task was running.")
         now = time.perf_counter()
         if heard_at is None and len(s["utterances"]) > seen:
             heard_at = now
@@ -74,7 +76,7 @@ def main():
     s = get()
     for t, phase, label, heard in trail:
         print(f"  {t:6.2f}s  {phase:10s} {label:18s} {heard}")
-    if a.speak and heard_at:
+    if a.speak and heard_at and s["utterances"]:
         print(f"utterance recognised {heard_at - spoke_until:+.2f}s after the Mac stopped speaking: {s['utterances'][-1]!r}")
     print("last_task:", json.dumps(s.get("last_task"), indent=1))
     if s.get("problem"):
